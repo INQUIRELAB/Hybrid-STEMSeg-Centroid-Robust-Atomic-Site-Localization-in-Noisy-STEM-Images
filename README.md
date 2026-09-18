@@ -68,4 +68,8 @@ If you use this code, cite your manuscript and note that detection F1 is a **pos
 
 ## License
 
-Add your license file before public release. Third-party weights (e.g. SegFormer `nvidia/mit-b0`, smp ResNet-34 backbones) remain subject to their upstream licenses.
+See LICENSE for the PolyForm Noncommercial code license and CC BY-NC research material license. Third-party weights (e.g. SegFormer `nvidia/mit-b0`, smp ResNet-34 backbones) remain subject to their upstream licenses.
+
+## License scope
+
+Original INQUIRE Lab code is licensed under PolyForm Noncommercial License 1.0.0. Original INQUIRE Lab datasets, figures, and documentation are licensed under CC BY-NC 4.0. See [LICENSE](LICENSE) for scope and the full license texts. Materials from other rights holders retain their original terms.
