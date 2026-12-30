@@ -1,122 +1,55 @@
 #!/usr/bin/env python3
-"""
-Download: "Dataset for Automated Image Analysis for Single-Atom Detection in
-Catalytic Materials by Transmission Electron Microscopy"
+"""Download and extract the Pt/Fe single-atom STEM dataset (about 0.56 GB).
 
-- Paper: JACS, Mitchell et al., https://doi.org/10.1021/jacs.1c12466
-- Data: Zenodo https://doi.org/10.5281/zenodo.5931544
-- Code (SAC-CNN): https://github.com/HPAI-BSC/AtomDetection_ACSTEM
-
-Fetches Readme.txt + Supplementary_data_ja-2021-12466d.zip and extracts the zip.
+Dataset DOI: https://doi.org/10.5281/zenodo.5931544 (CC BY 4.0)
+Only the manually labelled images and positions are used by this repository.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import shutil
-import sys
-import urllib.request
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from _download import ROOT, download, verify
+
+BASE = "https://zenodo.org/records/5931544/files"
+ZIP_NAME = "Supplementary_data_ja-2021-12466d.zip"
+DOI = "https://doi.org/10.5281/zenodo.5931544"
+SHA256 = "4babeb645ea5ce89d9563ba2eb461b94cfe240060cf6356962b091a63cfd32e2"
+USED_DIRS = ("01_groundtruth_labeled_images_manual/", "02_groundtruth_atomic_positions_manual/")
 DEFAULT_OUT = ROOT / "external_stem_data" / "jacs_single_atom_TEM"
-
-ZENODO_RECORD = "5931544"
-ZENODO_FILES_API = f"https://zenodo.org/api/records/{ZENODO_RECORD}/files"
-FILES = {
-    "Readme.txt": f"https://zenodo.org/record/{ZENODO_RECORD}/files/Readme.txt?download=1",
-    "Supplementary_data_ja-2021-12466d.zip": f"https://zenodo.org/record/{ZENODO_RECORD}/files/Supplementary_data_ja-2021-12466d.zip?download=1",
-}
-
-
-def _download(url: str, dest: Path, reporthook=None) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    urllib.request.urlretrieve(url, str(dest), reporthook=reporthook)
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
-        "--out",
-        type=Path,
-        default=DEFAULT_OUT,
-        help="Directory for downloads and extracted data",
-    )
-    p.add_argument(
-        "--skip-download",
-        action="store_true",
-        help="Only extract if zip already present",
-    )
-    p.add_argument(
-        "--skip-extract",
-        action="store_true",
-        help="Download only, do not unzip",
-    )
+    p.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    p.add_argument("--no-verify", action="store_true", help="Only warn on a checksum mismatch")
     args = p.parse_args()
-    out: Path = args.out
-    out.mkdir(parents=True, exist_ok=True)
 
+    zpath = args.out / ZIP_NAME
+    download(f"{BASE}/{ZIP_NAME}?download=1", zpath)
+    digest = verify(zpath, SHA256, strict=not args.no_verify)
+
+    extracted = args.out / "extracted"
+    with zipfile.ZipFile(zpath) as zf:
+        zf.extractall(extracted, members=[n for n in zf.namelist() if n.startswith(USED_DIRS)])
+
+    from gan_seg.jacs_data import discover_pairs
+
+    pairs = discover_pairs(extracted)
+    if not pairs:
+        raise SystemExit(f"No labelled frames found in {extracted}")
     manifest = {
-        "title": "Dataset for Automated Image Analysis for Single-Atom Detection in Catalytic Materials by Transmission Electron Microscopy",
-        "paper_doi": "https://doi.org/10.1021/jacs.1c12466",
-        "dataset_doi": "https://doi.org/10.5281/zenodo.5931544",
-        "zenodo_record": ZENODO_RECORD,
-        "zenodo_files_api": ZENODO_FILES_API,
-        "github": "https://github.com/HPAI-BSC/AtomDetection_ACSTEM",
+        "dataset_doi": DOI,
         "license": "CC-BY-4.0",
-        "out_dir": str(out),
+        "sha256": digest,
+        "n_frames": len(pairs),
+        "frames": [{"id": r["id"], "category": r["category"]} for r in pairs],
     }
-
-    if not args.skip_download:
-        for name, url in FILES.items():
-            target = out / name
-            if target.is_file() and target.stat().st_size > 0:
-                print(f"[skip exists] {target}")
-                continue
-            print(f"[download] {name} -> {target}")
-
-            def hook(block, bs, total):
-                if total <= 0:
-                    return
-                done = min(block * bs, total)
-                pct = 100.0 * done / total
-                sys.stdout.write(f"\r  {pct:5.1f}% ({done} / {total} bytes)")
-                sys.stdout.flush()
-
-            _download(url, target, reporthook=hook if name.endswith(".zip") else None)
-            if name.endswith(".zip"):
-                print()
-
-    readme = out / "Readme.txt"
-    zpath = out / "Supplementary_data_ja-2021-12466d.zip"
-    if not zpath.is_file():
-        print("Missing zip; run without --skip-download", file=sys.stderr)
-        sys.exit(1)
-
-    extract_dir = out / "extracted"
-    if not args.skip_extract:
-        if extract_dir.is_dir() and any(extract_dir.iterdir()):
-            print(f"[skip extract] non-empty {extract_dir}")
-        else:
-            extract_dir.mkdir(parents=True, exist_ok=True)
-            print(f"[extract] {zpath} -> {extract_dir}")
-            with zipfile.ZipFile(zpath, "r") as zf:
-                zf.extractall(extract_dir)
-
-    if extract_dir.is_dir():
-        try:
-            manifest["extracted_subdirs"] = sorted(
-                d.name for d in extract_dir.iterdir() if d.is_dir()
-            )
-        except OSError:
-            manifest["extracted_subdirs"] = []
-
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print("Wrote", out / "manifest.json")
-    if readme.is_file():
-        print("Readme:", readme)
+    (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"Prepared {len(pairs)} labelled frames. Please cite {DOI} when using this dataset.")
 
 
 if __name__ == "__main__":
