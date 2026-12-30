@@ -1,39 +1,393 @@
 {
-  "description": "Exact train/val composition-key split used for Hybrid-STEMSeg benchmark checkpoints (seed 42). Reproduce with gan_seg.preprocess_dataset using the command in data/README.md.",
+  "description": "Reference splits and summary statistics for every processed dataset. Rebuild and check them with: python scripts/prepare_datasets.py",
   "raw_dataset": {
-    "zenodo_record": "https://zenodo.org/record/4876786",
-    "zenodo_file_url": "https://zenodo.org/record/4876786/files/composition_series_dict_full.npy",
+    "zenodo_record": "https://zenodo.org/records/4876786",
+    "zenodo_file_url": "https://zenodo.org/records/4876786/files/composition_series_dict_full.npy?download=1",
     "dataset_doi": "https://doi.org/10.13139/ORNLNCCS/1773704",
-    "paper_doi": "https://doi.org/10.1038/s41524-020-00396-2",
-    "local_filename": "data/SmBFO_composition_series.npy"
+    "local_filename": "data/SmBFO_composition_series.npy",
+    "size_bytes": 2230521337,
+    "sha256": "3051e9d4f834219033c026d5276692648f2ab6d678940e6e6917fb725e88fcc0"
   },
-  "label_field": "xy_COM",
-  "patch_size": 256,
-  "sigma": 3.0,
-  "seed": 42,
-  "split_strategy": "stratified_by_com_density",
-  "val_key_fraction": 0.22,
-  "forced_train_keys": ["Sm_7_0"],
-  "patches_per_key_train": 400,
-  "patches_per_key_val": 100,
-  "shard_size": 512,
-  "train_keys": [
-    "Sm_0_0",
-    "Sm_0_1",
-    "Sm_10_0",
-    "Sm_10_1",
-    "Sm_13_0",
-    "Sm_13_1",
-    "Sm_20_0",
-    "Sm_7_0",
-    "Sm_7_1",
-    "Sm_7_2",
-    "Sm_7_4"
-  ],
-  "val_keys": ["Sm_0_2", "Sm_20_1", "Sm_7_3"],
-  "totals": {
-    "train_patches": 4400,
-    "val_patches": 300
+  "preprocessing": {
+    "patch_size": 256,
+    "sigma": 3.0,
+    "mask_threshold": 0.25,
+    "normalization": "per-patch z-score clipped to [-6, 6]",
+    "patches_per_key": {
+      "train": 400,
+      "val": 100,
+      "test": 100
+    },
+    "crop_rng_seed_offset": {
+      "train": 1,
+      "val": 2,
+      "test": 3
+    }
   },
-  "preprocess_command": "python -m gan_seg.preprocess_dataset --source data/SmBFO_composition_series.npy --out data/processed/sm_bfo_com --patch-size 256 --sigma 3.0 --patches-per-key-train 400 --patches-per-key-val 100 --val-key-fraction 0.22 --force-train-keys Sm_7_0 --seed 42"
+  "diagnostic_split": {
+    "seed": 42,
+    "split_strategy": "stratified_by_com_density",
+    "density_field": "xy_atms",
+    "val_key_fraction": 0.22,
+    "forced_train_keys": [
+      "Sm_7_0"
+    ],
+    "shard_size": 512,
+    "train_keys": [
+      "Sm_0_0",
+      "Sm_0_1",
+      "Sm_10_0",
+      "Sm_10_1",
+      "Sm_13_0",
+      "Sm_13_1",
+      "Sm_20_0",
+      "Sm_7_0",
+      "Sm_7_1",
+      "Sm_7_2",
+      "Sm_7_4"
+    ],
+    "val_keys": [
+      "Sm_0_2",
+      "Sm_20_1",
+      "Sm_7_3"
+    ],
+    "preprocess_command": "python -m gan_seg.preprocess_dataset --source data/SmBFO_composition_series.npy --out data/processed/sm_bfo_com --patch-size 256 --sigma 3.0 --patches-per-key-train 400 --patches-per-key-val 100 --val-key-fraction 0.22 --force-train-keys Sm_7_0 --seed 42"
+  },
+  "holdout_split": {
+    "seeds": [
+      42,
+      101,
+      202
+    ],
+    "rule": "permutation of sorted keys by numpy default_rng(seed): first 3 test, next 2 val, last 9 train",
+    "shard_size": 500,
+    "preprocess_command": "python -m gan_seg.ce_reviewer_resolution --phase prepare"
+  },
+  "datasets": {
+    "sm_bfo_com": {
+      "path": "data/processed/sm_bfo_com",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_0_1",
+            "Sm_10_0",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_13_1",
+            "Sm_20_0",
+            "Sm_7_0",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_4"
+          ],
+          "n_patches": 4400,
+          "foreground_pixels": 35128768,
+          "mean_abs_intensity": 0.74527
+        },
+        "val": {
+          "keys": [
+            "Sm_0_2",
+            "Sm_20_1",
+            "Sm_7_3"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 1907277,
+          "mean_abs_intensity": 0.73911
+        }
+      }
+    },
+    "sm_bfo_centroid": {
+      "path": "data/processed/sm_bfo_centroid",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_0_1",
+            "Sm_10_0",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_13_1",
+            "Sm_20_0",
+            "Sm_7_0",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_4"
+          ],
+          "n_patches": 4400,
+          "foreground_pixels": 68998145,
+          "mean_abs_intensity": 0.74527
+        },
+        "val": {
+          "keys": [
+            "Sm_0_2",
+            "Sm_20_1",
+            "Sm_7_3"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 3843948,
+          "mean_abs_intensity": 0.73911
+        }
+      }
+    },
+    "holdout_s42": {
+      "path": "results_communications_engineering/reviewer_resolution/data_parent_holdout/split_s42",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_1",
+            "Sm_0_2",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_20_1",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_3",
+            "Sm_7_4"
+          ],
+          "n_patches": 3600,
+          "foreground_pixels": 23468856,
+          "mean_abs_intensity": 0.74598
+        },
+        "val": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_10_0"
+          ],
+          "n_patches": 200,
+          "foreground_pixels": 1396169,
+          "mean_abs_intensity": 0.74974
+        },
+        "test": {
+          "keys": [
+            "Sm_13_1",
+            "Sm_20_0",
+            "Sm_7_0"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 3434015,
+          "mean_abs_intensity": 0.7492
+        }
+      }
+    },
+    "holdout_s101": {
+      "path": "results_communications_engineering/reviewer_resolution/data_parent_holdout/split_s101",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_0_2",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_13_1",
+            "Sm_20_1",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_3"
+          ],
+          "n_patches": 3600,
+          "foreground_pixels": 23378519,
+          "mean_abs_intensity": 0.74902
+        },
+        "val": {
+          "keys": [
+            "Sm_0_1",
+            "Sm_20_0"
+          ],
+          "n_patches": 200,
+          "foreground_pixels": 1298557,
+          "mean_abs_intensity": 0.72204
+        },
+        "test": {
+          "keys": [
+            "Sm_10_0",
+            "Sm_7_0",
+            "Sm_7_4"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 3593729,
+          "mean_abs_intensity": 0.75416
+        }
+      }
+    },
+    "holdout_s202": {
+      "path": "results_communications_engineering/reviewer_resolution/data_parent_holdout/split_s202",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_1",
+            "Sm_0_2",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_13_1",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_3",
+            "Sm_7_4"
+          ],
+          "n_patches": 3600,
+          "foreground_pixels": 23886532,
+          "mean_abs_intensity": 0.74553
+        },
+        "val": {
+          "keys": [
+            "Sm_10_0",
+            "Sm_7_0"
+          ],
+          "n_patches": 200,
+          "foreground_pixels": 2781468,
+          "mean_abs_intensity": 0.76265
+        },
+        "test": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_20_0",
+            "Sm_20_1"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 1910565,
+          "mean_abs_intensity": 0.7424
+        }
+      }
+    },
+    "individual_s42": {
+      "path": "results_communications_engineering/hpo_optimized/reviewer_followup/individual_column_parent_holdout/data/split_s42",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_1",
+            "Sm_0_2",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_20_1",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_3",
+            "Sm_7_4"
+          ],
+          "n_patches": 3600,
+          "foreground_pixels": 47207218,
+          "mean_abs_intensity": 0.74598
+        },
+        "val": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_10_0"
+          ],
+          "n_patches": 200,
+          "foreground_pixels": 2790728,
+          "mean_abs_intensity": 0.74974
+        },
+        "test": {
+          "keys": [
+            "Sm_13_1",
+            "Sm_20_0",
+            "Sm_7_0"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 6481040,
+          "mean_abs_intensity": 0.7492
+        }
+      }
+    },
+    "individual_s101": {
+      "path": "results_communications_engineering/hpo_optimized/reviewer_followup/individual_column_parent_holdout/data/split_s101",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_0_2",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_13_1",
+            "Sm_20_1",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_3"
+          ],
+          "n_patches": 3600,
+          "foreground_pixels": 46983267,
+          "mean_abs_intensity": 0.74902
+        },
+        "val": {
+          "keys": [
+            "Sm_0_1",
+            "Sm_20_0"
+          ],
+          "n_patches": 200,
+          "foreground_pixels": 2607077,
+          "mean_abs_intensity": 0.72204
+        },
+        "test": {
+          "keys": [
+            "Sm_10_0",
+            "Sm_7_0",
+            "Sm_7_4"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 6830223,
+          "mean_abs_intensity": 0.75416
+        }
+      }
+    },
+    "individual_s202": {
+      "path": "results_communications_engineering/hpo_optimized/reviewer_followup/individual_column_parent_holdout/data/split_s202",
+      "splits": {
+        "train": {
+          "keys": [
+            "Sm_0_1",
+            "Sm_0_2",
+            "Sm_10_1",
+            "Sm_13_0",
+            "Sm_13_1",
+            "Sm_7_1",
+            "Sm_7_2",
+            "Sm_7_3",
+            "Sm_7_4"
+          ],
+          "n_patches": 3600,
+          "foreground_pixels": 48050153,
+          "mean_abs_intensity": 0.74553
+        },
+        "val": {
+          "keys": [
+            "Sm_10_0",
+            "Sm_7_0"
+          ],
+          "n_patches": 200,
+          "foreground_pixels": 5181039,
+          "mean_abs_intensity": 0.76265
+        },
+        "test": {
+          "keys": [
+            "Sm_0_0",
+            "Sm_20_0",
+            "Sm_20_1"
+          ],
+          "n_patches": 300,
+          "foreground_pixels": 3838265,
+          "mean_abs_intensity": 0.7424
+        }
+      }
+    }
+  },
+  "external": {
+    "ptfe": {
+      "n_frames": 24,
+      "test_ids": [
+        "075_HAADF_15nm_Sample_PtNC_21Oct20",
+        "072_HAADF_15nm_Sample_PtNC_21Oct20",
+        "080_HAADF_15nm_Sample_PtNC_21Oct20",
+        "083_HAADF_15nm_Sample_PtNC_21Oct20",
+        "049_HAADF_15nm_Sample_PtNC_20Oct20"
+      ]
+    },
+    "foundry": {
+      "n_frames": 299,
+      "n_train": 209,
+      "n_val": 45,
+      "n_test": 45,
+      "split_sha256": "b5ca72365629de3c1c3eb775b216a01feed25d3cdb345c7e487d3051f6fb4443"
+    }
+  }
 }

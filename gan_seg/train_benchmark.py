@@ -1,15 +1,10 @@
-#!/usr/bin/env python3
-"""
-Train mask-only segmentation baselines on a preprocessed Sm-BFO shard root.
+"""Train a binary segmentation model on preprocessed Sm-BFO shards.
 
-Default for fair xy_atms study: data/processed/sm_bfo_centroid (xy_atms masks).
-
-Saves under gan_seg/checkpoints_runs/<run_name>/ without overwriting
-gan_seg/checkpoints_benchmark/ (sm_bfo_com legacy).
+Values from a JSON config are used unless overridden on the command line.
 
 Example:
   python -m gan_seg.train_benchmark \\
-    --config experiments/configs/xy_atms/unet_seed42.json
+    --config experiments/configs/com/hybrid_nogan_sm_bfo_com_seed42.json
 """
 
 from __future__ import annotations
@@ -30,35 +25,48 @@ from gan_seg.experiment_io import (
     load_config,
     mask_train_resume_state,
     merge_config,
+    relative_path,
     save_config,
 )
 from gan_seg.losses import CombinedSegLoss
 from gan_seg.model import HybridUNetTransformerBinary
 
 
+TRAIN_DEFAULTS = {
+    "batch_size": 8,
+    "epochs": 100,
+    "lr": 2e-4,
+    "weight_decay": 1e-4,
+    "optimizer": "adam",
+    "patience": 15,
+    "seed": 42,
+    "log_every_steps": 100,
+    "num_workers": 4,
+}
+LOSS_DEFAULTS = {"pos_weight": 18.0, "lambda_dice": 0.5}
+
+
 def parse_args():
-    p = argparse.ArgumentParser(description="Train mask-only benchmark model")
+    p = argparse.ArgumentParser(description="Train a binary segmentation model")
     p.add_argument("--config", type=str, default="")
     p.add_argument("--model", type=str, default="")
     p.add_argument("--processed", type=str, default="")
     p.add_argument("--run-name", type=str, default="")
     p.add_argument("--date-stamp", type=str, default="")
     p.add_argument("--save", type=str, default="")
-    p.add_argument("--checkpoints-base", type=str, default="gan_seg/checkpoints_runs")
-    p.add_argument("--batch", type=int, default=8)
-    p.add_argument("--epochs", type=int, default=100)
-    p.add_argument("--lr", type=float, default=2e-4)
-    p.add_argument("--patience", type=int, default=15)
-    p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--pos-weight", type=float, default=18.0)
-    p.add_argument("--lambda-dice", type=float, default=0.5)
-    p.add_argument("--log-every-steps", type=int, default=100)
-    p.add_argument(
-        "--num-workers",
-        type=int,
-        default=-1,
-        help="DataLoader workers (-1 = use config training.num_workers or 4)",
-    )
+    p.add_argument("--checkpoints-base", type=str, default=None)
+    p.add_argument("--batch", type=int, default=None)
+    p.add_argument("--epochs", type=int, default=None)
+    p.add_argument("--lr", type=float, default=None)
+    p.add_argument("--weight-decay", type=float, default=None)
+    p.add_argument("--optimizer", type=str, default=None, choices=("adam", "adamw"))
+    p.add_argument("--patience", type=int, default=None)
+    p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--pos-weight", type=float, default=None)
+    p.add_argument("--lambda-dice", type=float, default=None)
+    p.add_argument("--log-every-steps", type=int, default=None)
+    p.add_argument("--label-semantics", type=str, default="", help="xy_COM or xy_atms")
+    p.add_argument("--num-workers", type=int, default=None)
     p.add_argument(
         "--resume",
         nargs="?",
@@ -79,21 +87,6 @@ def get_model(name: str, device: torch.device) -> nn.Module:
         import segmentation_models_pytorch as smp
 
         return smp.DeepLabV3Plus("resnet34", in_channels=1, classes=1).to(device)
-    if name == "unetr":
-        from monai.networks.nets import UNETR
-
-        return UNETR(
-            in_channels=1,
-            out_channels=1,
-            img_size=(256, 256),
-            feature_size=16,
-            hidden_size=768,
-            mlp_dim=3072,
-            num_heads=12,
-            norm_name="instance",
-            res_block=True,
-            dropout_rate=0.0,
-        ).to(device)
     if name == "segformer":
         from transformers import SegformerForSemanticSegmentation
 
@@ -127,30 +120,38 @@ def config_from_args(args: argparse.Namespace) -> dict[str, Any]:
     if not model_name:
         raise SystemExit("--model or config.model.name is required")
 
-    dataset_cli: dict[str, Any] = {"label_semantics": "xy_atms"}
-    if args.processed:
-        dataset_cli["processed_root"] = args.processed
+    def given(d: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in d.items() if v is not None and v != ""}
+
     cli = {
         "model": {"name": model_name},
-        "dataset": dataset_cli,
-        "training": {
-            "seed": args.seed,
-            "batch_size": args.batch,
-            "epochs": args.epochs,
-            "lr": args.lr,
-            "patience": args.patience,
-            "log_every_steps": args.log_every_steps,
-        },
-        "loss": {"pos_weight": args.pos_weight, "lambda_dice": args.lambda_dice},
-        "output": {"checkpoints_base": args.checkpoints_base},
+        "dataset": given({"processed_root": args.processed, "label_semantics": args.label_semantics}),
+        "training": given(
+            {
+                "seed": args.seed,
+                "batch_size": args.batch,
+                "epochs": args.epochs,
+                "lr": args.lr,
+                "weight_decay": args.weight_decay,
+                "optimizer": args.optimizer,
+                "patience": args.patience,
+                "log_every_steps": args.log_every_steps,
+                "num_workers": args.num_workers,
+            }
+        ),
+        "loss": given({"pos_weight": args.pos_weight, "lambda_dice": args.lambda_dice}),
+        "output": given({"checkpoints_base": args.checkpoints_base}),
         "run_name": args.run_name or None,
     }
     cfg = merge_config(cfg, {k: v for k, v in cli.items() if v is not None})
-
-    proc = cfg.setdefault("dataset", {}).get(
-        "processed_root", "data/processed/sm_bfo_centroid"
-    )
-    seed = int(cfg.setdefault("training", {}).get("seed", 42))
+    cfg["training"] = {**TRAIN_DEFAULTS, **cfg["training"]}
+    cfg["loss"] = {**LOSS_DEFAULTS, **cfg["loss"]}
+    cfg["output"].setdefault("checkpoints_base", "gan_seg/checkpoints_runs")
+    cfg["output"]["checkpoints_base"] = relative_path(cfg["output"]["checkpoints_base"])
+    proc = relative_path(cfg["dataset"].get("processed_root", "data/processed/sm_bfo_com"))
+    cfg["dataset"]["processed_root"] = proc
+    cfg["dataset"].setdefault("label_semantics", "xy_COM")
+    seed = int(cfg["training"]["seed"])
     if not cfg.get("run_name"):
         cfg["run_name"] = build_run_name(
             proc,
@@ -182,7 +183,7 @@ def main() -> None:
 
     model_name = cfg["model"]["name"]
     processed = cfg["dataset"]["processed_root"]
-    full_config = {**cfg, "save_dir": str(save_dir.resolve()), "task": "mask_only_segmentation"}
+    full_config = {**cfg, "save_dir": relative_path(save_dir), "task": "mask_only_segmentation"}
     save_config(save_dir / "config.json", full_config)
     print(f"[config] {save_dir / 'config.json'}", flush=True)
 
@@ -192,10 +193,7 @@ def main() -> None:
     train_ds = ShardedPatchDataset(processed, split="train")
     val_ds = ShardedPatchDataset(processed, split="val")
     batch_size = int(cfg["training"]["batch_size"])
-    if args.num_workers >= 0:
-        num_workers = args.num_workers
-    else:
-        num_workers = int(cfg["training"].get("num_workers", 4))
+    num_workers = int(cfg["training"]["num_workers"])
     pin_memory = torch.cuda.is_available() and not args.no_pin_memory
     loader_kw = dict(num_workers=num_workers, pin_memory=pin_memory)
     if num_workers > 0:
@@ -212,7 +210,19 @@ def main() -> None:
     )
 
     model = get_model(model_name, device)
-    opt = torch.optim.Adam(model.parameters(), lr=float(cfg["training"]["lr"]), weight_decay=1e-4)
+    lr = float(cfg["training"]["lr"])
+    weight_decay = float(cfg["training"].get("weight_decay", 1e-4))
+    opt_name = str(cfg["training"].get("optimizer", "adam")).lower()
+    if opt_name == "adamw":
+        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    elif opt_name == "adam":
+        opt = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    else:
+        raise ValueError(f"Unknown optimizer: {opt_name}")
+    print(
+        f"[optim] {opt_name} lr={lr} weight_decay={weight_decay}",
+        flush=True,
+    )
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, mode="min", factor=0.5, patience=5)
     loss_block = cfg.get("loss", {})
     loss_fn = CombinedSegLoss(
@@ -287,7 +297,7 @@ def main() -> None:
             "args": {
                 "model": model_name,
                 "processed": processed,
-                "label_semantics": "xy_atms",
+                "label_semantics": cfg["dataset"]["label_semantics"],
             },
             "val_seg": val_loss,
         }

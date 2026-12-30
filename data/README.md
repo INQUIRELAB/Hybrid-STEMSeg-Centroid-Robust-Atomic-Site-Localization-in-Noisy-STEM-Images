@@ -1,115 +1,78 @@
-# Sm-BFO dataset — download, split, and preprocess
+# Datasets
 
-**No processed shards are stored in this GitHub repository** (they are ~1 GB and individual train files exceed GitHub’s 100 MB file limit). Follow the steps below to obtain the public raw data and build `data/processed/sm_bfo_com/` locally.
-
-## 1. Download the raw dataset
-
-Sm-doped BiFeO₃ combinatorial STEM library (Ziatdinov et al., *npj Comput. Mater.* 2020):
-
-| Resource | URL |
-|----------|-----|
-| **Zenodo record** | https://zenodo.org/record/4876786 |
-| **Direct download** | https://zenodo.org/record/4876786/files/composition_series_dict_full.npy |
-| **Dataset DOI** | https://doi.org/10.13139/ORNLNCCS/1773704 |
-| **Paper** | https://doi.org/10.1038/s41524-020-00396-2 |
-
-**Please cite** [10.13139/ORNLNCCS/1773704](https://doi.org/10.13139/ORNLNCCS/1773704) when using this data.
-
-### Option A — script (recommended)
+No image data is stored in this repository. One command downloads the public sources, rebuilds every processed dataset, and checks the result against `split_recipe_sm_bfo_com.json`:
 
 ```bash
-python scripts/download_sm_bfo_dataset.py
+python scripts/prepare_datasets.py
 ```
 
-Writes `data/SmBFO_composition_series.npy` (~2.1 GB) and `data/dataset_manifest.json`.
+Use `--stages` to build a subset (`diagnostic`, `xy_atms`, `holdout`, `individual`, `external`) or `--stages verify` to recheck existing data. Allow about 12 GB of disk and 16 GB of RAM. Building all splits can take a few hours.
 
-### Option B — manual
+| Dataset | Source | Download script |
+|---|---|---|
+| Sm-BFO composition series (2.2 GB) | [Zenodo 4876786](https://zenodo.org/records/4876786), DOI [10.13139/ORNLNCCS/1773704](https://doi.org/10.13139/ORNLNCCS/1773704) | `scripts/download_sm_bfo_dataset.py` or `scripts/download_atomai_smbfo.py` |
+| Pt/Fe single-atom STEM (0.56 GB) | DOI [10.5281/zenodo.5931544](https://doi.org/10.5281/zenodo.5931544) | `scripts/download_jacs_single_atom_tem_dataset.py` |
+| Foundry atom-locating benchmark (0.23 GB) | DOI [10.18126/e73h-3w6n](https://doi.org/10.18126/e73h-3w6n) | `scripts/download_foundry_wei_benchmark.py` |
+
+Each script verifies a SHA-256 checksum. If a download fails, fetch the file manually, save it at the path below, and rerun the script. The Foundry script also accepts a mirror through `--url`. The Sm-BFO file is a pickled NumPy object, so load it only from the official source.
+
+| Manual download | Save as |
+|---|---|
+| `composition_series_dict_full.npy` | `data/SmBFO_composition_series.npy` |
+| `Supplementary_data_ja-2021-12466d.zip` | `external_stem_data/jacs_single_atom_TEM/Supplementary_data_ja-2021-12466d.zip` |
+| `wei_atom.h5` | `external_stem_data/foundry_wei_atom_locating/wei_atom.h5` |
+
+## Sm-BFO
+
+The raw file `data/SmBFO_composition_series.npy` holds 14 experimental HAADF-STEM parent frames. Keys such as `Sm_7_3` give the Sm percentage and the frame index. Fields used here, with coordinates in `(y, x)` pixels:
+
+- `main_image`: 2D image.
+- `xy_COM`: center of mass of each unit cell, equal to `(4 * PCOM + NCOM) / 5`.
+- `xy_atms`: individual columns as `(y, x, class)`, where class 1 is Bi/Sm (A-site) and class 0 is Fe (B-site).
+- `PCOM`, `NCOM`, `Pxy`, `a`, `b`, `Vol`: per-cell sublattice centers, displacement, lattice vectors, and cell area.
+
+`Sm_7_0` was sampled about twice as coarsely as the other frames. Keep the raw file after preprocessing, because many analyses read it directly.
+
+### Preprocessing
+
+1. Replace NaN and infinite pixel values with 0.
+2. Draw random 256×256 crops: 400 per training frame and 100 per validation or test frame. Crops with standard deviation below 1e-3 are redrawn, with at most 10 attempts.
+3. Z-score each crop and clip to [-6, 6].
+4. Build the target mask from the maximum of Gaussians (σ = 3 px) at each site inside the crop, thresholded at 0.25.
+5. Save `images` and `masks` arrays of shape `(N, 1, 256, 256)` in `.npz` shards with a `manifest.json`.
+
+Crop sampling uses `numpy.random.default_rng(seed + 1)` for training, `seed + 2` for validation, and `seed + 3` for testing.
+
+### Diagnostic split (11 train / 3 validation)
+
+`Sm_7_0` is kept in training. The other frames are sorted by the number of annotated columns per megapixel, and three evenly spaced frames are held out: `Sm_0_2`, `Sm_20_1`, and `Sm_7_3`. This gives 4,400 training and 300 validation patches.
 
 ```bash
-mkdir -p data
-wget -O data/SmBFO_composition_series.npy \
-  'https://zenodo.org/record/4876786/files/composition_series_dict_full.npy'
+python -m gan_seg.preprocess_dataset --out data/processed/sm_bfo_com
+python -m gan_seg.preprocess_dataset --use-atms --out data/processed/sm_bfo_centroid
 ```
 
-### Raw file format
+### Parent-holdout splits (9 train / 2 validation / 3 test)
 
-- NumPy pickled `dict[str, dict]`
-- Keys: composition ids, e.g. `Sm_0_0`, `Sm_7_3`, … (14 compositions in the public release)
-- Per key, fields used here:
-  - `main_image` — 2D float32 STEM image
-  - `xy_COM` — `(N, 2)` atom centers as **(y, x)** in pixel coordinates
+For each seed, the sorted keys are permuted and assigned 3 to test, 2 to validation, and 9 to training. Each split has 3,600 / 200 / 300 patches.
 
-## 2. Train / validation split (composition keys)
-
-Splits are at the **composition-key** level (no random patch leakage across train and val). Strategy: **stratified by COM density** with `seed=42`, `val_key_fraction=0.22`, and `Sm_7_0` forced into train.
-
-**Exact keys used for shipped benchmark checkpoints** (also in `data/split_recipe_sm_bfo_com.json`):
-
-| Split | Composition keys | Patches per key | Total patches |
-|-------|------------------|-----------------|---------------|
-| **Train** | `Sm_0_0`, `Sm_0_1`, `Sm_10_0`, `Sm_10_1`, `Sm_13_0`, `Sm_13_1`, `Sm_20_0`, `Sm_7_0`, `Sm_7_1`, `Sm_7_2`, `Sm_7_4` | 400 | **4400** |
-| **Val** | `Sm_0_2`, `Sm_20_1`, `Sm_7_3` | 100 | **300** |
-
-To use a different split, change `--val-key-fraction`, `--force-train-keys`, or `--seed` in preprocess (you must retrain models for comparable numbers).
-
-## 3. Build processed patches
-
-From the repository root:
+| Seed | Validation | Test |
+|---|---|---|
+| 42 | `Sm_0_0`, `Sm_10_0` | `Sm_13_1`, `Sm_20_0`, `Sm_7_0` |
+| 101 | `Sm_0_1`, `Sm_20_0` | `Sm_10_0`, `Sm_7_0`, `Sm_7_4` |
+| 202 | `Sm_10_0`, `Sm_7_0` | `Sm_0_0`, `Sm_20_0`, `Sm_20_1` |
 
 ```bash
-python -m gan_seg.preprocess_dataset \
-  --source data/SmBFO_composition_series.npy \
-  --out data/processed/sm_bfo_com \
-  --patch-size 256 \
-  --sigma 3.0 \
-  --patches-per-key-train 400 \
-  --patches-per-key-val 100 \
-  --val-key-fraction 0.22 \
-  --force-train-keys Sm_7_0 \
-  --seed 42
+python -m gan_seg.ce_reviewer_resolution --phase prepare
+python -m gan_seg.ce_eval_individual_column_parent_holdout --phase preprocess
 ```
 
-**Do not** pass `--centroid-targets` or `--use-atms` for this Hybrid-STEMSeg release.
+The first command writes `xy_COM` targets to `results_communications_engineering/reviewer_resolution/data_parent_holdout/`. The second writes `xy_atms` targets for the same crops to `results_communications_engineering/hpo_optimized/reviewer_followup/individual_column_parent_holdout/data/`.
 
-### What preprocess produces
+## Pt/Fe single-atom data
 
-```
-data/processed/sm_bfo_com/
-  manifest.json          # split keys, counts, preprocess settings
-  train/shard_*.npz      # 9 shards, 4400 patches
-  val/shard_00000.npz    # 300 patches
-```
+Stored in `external_stem_data/jacs_single_atom_TEM/`. The 24 manually labelled frames (21 Pt, 3 Fe) are paired with their CSV coordinates in `gan_seg/jacs_data.py`. Images are center-cropped to a multiple of 8 px and z-scored, and masks use σ = 3 px. Five frames chosen with seed 42 form the fixed test set.
 
-Each `.npz` shard:
+## Foundry benchmark
 
-| Array | Shape | Description |
-|-------|-------|-------------|
-| `images` | `(N, 1, 256, 256)` | Per-patch z-score normalized STEM |
-| `masks` | `(N, 1, 256, 256)` | Binary Gaussian atom masks from **xy_COM** (σ = 3 px) |
-
-NaN/Inf in source images are zeroed; affected keys are listed in `manifest.json` under `keys_with_nan_cleaned`.
-
-## 4. Verify before training / eval
-
-```bash
-# Should print train/val totals matching split_recipe_sm_bfo_com.json
-python -c "
-import json
-from pathlib import Path
-m = json.loads(Path('data/processed/sm_bfo_com/manifest.json').read_text())
-print('train', m['total_train'], 'val', m['total_val'])
-print('train keys', m['train_keys'])
-print('val keys', m['val_keys'])
-"
-
-./evaluate_all.sh   # after checkpoints are in place
-```
-
-## 5. Disk space
-
-| Artifact | Approx. size |
-|----------|----------------|
-| Raw `.npy` | ~2.1 GB |
-| Processed `sm_bfo_com/` | ~1.0 GB |
-
-You may delete the raw `.npy` after preprocessing if you only need the shard pipeline.
+Stored in `external_stem_data/foundry_wei_atom_locating/`. The 299 images are cached as NPZ files. Keep `wei_atom.h5`, because material categories are read from it. Images are center-cropped to at most 512 px and to a multiple of 16 px, then z-scored, and masks use σ = 2.5 px. A category-stratified split with seed 42 gives 209 / 45 / 45 frames (`gan_seg/foundry_data.py`).

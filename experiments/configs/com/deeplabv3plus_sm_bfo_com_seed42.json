@@ -1,0 +1,29 @@
+{
+  "run_name": "deeplabv3plus",
+  "task": "mask_only_segmentation",
+  "model": {
+    "name": "deeplabv3plus"
+  },
+  "dataset": {
+    "processed_root": "data/processed/sm_bfo_com",
+    "label_semantics": "xy_COM"
+  },
+  "training": {
+    "batch_size": 8,
+    "epochs": 100,
+    "lr": 0.0001,
+    "optimizer": "adam",
+    "weight_decay": 0.0001,
+    "patience": 15,
+    "seed": 42,
+    "log_every_steps": 100,
+    "num_workers": 2
+  },
+  "loss": {
+    "pos_weight": 18.0,
+    "lambda_dice": 0.5
+  },
+  "output": {
+    "checkpoints_base": "gan_seg/checkpoints_hpo_optimized"
+  }
+}

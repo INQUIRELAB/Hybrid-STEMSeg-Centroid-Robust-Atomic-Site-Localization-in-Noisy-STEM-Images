@@ -1,8 +1,5 @@
-"""Mask-only Hybrid-STEMSeg package (centroid-aware modules excluded from this release)."""
+"""Hybrid-STEMSeg models, training and evaluation."""
 
-from .model import HybridUNetTransformerBinary, PatchDiscriminator
+from .model import HybridUNetTransformerBinary
 
-__all__ = [
-    "HybridUNetTransformerBinary",
-    "PatchDiscriminator",
-]
+__all__ = ["HybridUNetTransformerBinary"]

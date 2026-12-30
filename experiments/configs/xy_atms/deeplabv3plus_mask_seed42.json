@@ -1,0 +1,29 @@
+{
+  "dataset": {
+    "label_semantics": "xy_atms",
+    "processed_root": "data/processed/sm_bfo_centroid"
+  },
+  "loss": {
+    "lambda_dice": 0.5,
+    "pos_weight": 18.0
+  },
+  "model": {
+    "name": "deeplabv3plus"
+  },
+  "output": {
+    "checkpoints_base": "gan_seg/checkpoints_runs"
+  },
+  "run_name": "sm_bfo_centroid_deeplabv3plus_mask_seed42",
+  "task": "mask_only_segmentation",
+  "training": {
+    "batch_size": 8,
+    "epochs": 100,
+    "log_every_steps": 100,
+    "lr": 0.0002,
+    "patience": 15,
+    "seed": 42,
+    "num_workers": 4,
+    "optimizer": "adam",
+    "weight_decay": 0.0001
+  }
+}

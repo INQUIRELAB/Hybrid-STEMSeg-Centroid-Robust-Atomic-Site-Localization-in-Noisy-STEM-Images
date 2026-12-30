@@ -1,4 +1,6 @@
 {
+  "run_name": "hybrid-nogan",
+  "task": "mask_only_segmentation",
   "model": {
     "name": "hybrid-nogan"
   },
@@ -10,18 +12,18 @@
     "batch_size": 8,
     "epochs": 100,
     "lr": 0.0002,
+    "optimizer": "adam",
+    "weight_decay": 0.0001,
     "patience": 15,
     "seed": 42,
     "log_every_steps": 100,
-    "num_workers": 4
+    "num_workers": 2
   },
   "loss": {
     "pos_weight": 18.0,
     "lambda_dice": 0.5
   },
   "output": {
-    "checkpoints_base": "gan_seg/checkpoints_runs"
-  },
-  "run_name": "sm_bfo_com_hybrid_nogan_mask_seed42",
-  "task": "mask_only_segmentation"
+    "checkpoints_base": "gan_seg/checkpoints_hpo_optimized"
+  }
 }

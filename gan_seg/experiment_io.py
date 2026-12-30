@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import torch
+
+def relative_path(path: str | Path) -> str:
+    """Express a path relative to the repository root when it lies inside it."""
+    root = Path(__file__).resolve().parents[1]
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def utc_date_stamp() -> str:
@@ -18,11 +25,11 @@ def utc_date_stamp() -> str:
 def build_run_name(
     dataset: str,
     model: str,
-    decoder: str = "multitask",
+    decoder: str = "mask",
     seed: int = 42,
     date: str | None = None,
 ) -> str:
-    """e.g. sm_bfo_centroid_hybrid_centroid_multitask_seed42_20260524"""
+    """e.g. sm_bfo_com_unet_mask_seed42_<date>"""
     ds = Path(dataset).name if "/" in dataset or "\\" in dataset else dataset
     ds = ds.replace("data/processed/", "").replace("processed/", "")
     d = date or utc_date_stamp()
@@ -43,18 +50,6 @@ def save_config(path: str | Path, config: dict[str, Any]) -> Path:
     with p.open("w", encoding="utf-8") as f:
         json.dump(config, f, indent=2, sort_keys=True)
         f.write("\n")
-    return p
-
-
-def atomic_torch_save(obj: Any, path: str | Path) -> Path:
-    """Write checkpoint atomically (tmp + replace) and fsync for power-loss safety."""
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    torch.save(obj, tmp)
-    with tmp.open("rb") as f:
-        os.fsync(f.fileno())
-    tmp.replace(p)
     return p
 
 
@@ -98,42 +93,6 @@ def mask_train_resume_state(
             epochs_no_improve += 1
     start_epoch = int(records[-1]["epoch"]) + 1
     return start_epoch, best_val, epochs_no_improve
-
-
-def centroid_resume_from_checkpoint(
-    ckpt: dict[str, Any],
-    log_path: Path,
-) -> tuple[int, int, float, int]:
-    """
-    Resume training from a centroid-aware checkpoint.
-
-    Returns (start_epoch, step_in_epoch, best_val, epochs_no_improve).
-
-    - Mid-epoch checkpoint (step_in_epoch > 0): continue that epoch from the next step.
-    - End-of-epoch checkpoint (step_in_epoch == 0): start the following epoch.
-    """
-    import math
-
-    log_start, best_val, epochs_no_improve = mask_train_resume_state(log_path)
-    ckpt_epoch = int(ckpt.get("epoch", -1))
-    step = int(ckpt.get("step_in_epoch", 0) or 0)
-
-    if "best_val" in ckpt:
-        best_val = float(ckpt["best_val"])
-    if "epochs_no_improve" in ckpt:
-        epochs_no_improve = int(ckpt["epochs_no_improve"])
-
-    if step > 0:
-        return ckpt_epoch, step, best_val, epochs_no_improve
-
-    start_epoch = ckpt_epoch + 1 if ckpt_epoch >= 0 else 0
-    if log_path.is_file():
-        start_epoch = max(start_epoch, log_start)
-    else:
-        start_epoch = max(start_epoch, 0)
-    if best_val == math.inf and "val_loss" in ckpt:
-        best_val = float(ckpt["val_loss"])
-    return start_epoch, 0, best_val, epochs_no_improve
 
 
 def merge_config(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:

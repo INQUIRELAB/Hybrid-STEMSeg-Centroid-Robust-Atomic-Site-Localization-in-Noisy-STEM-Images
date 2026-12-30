@@ -89,24 +89,3 @@ def discover_pairs(extracted: Path) -> list[dict]:
             }
         )
     return pairs
-
-
-def few_shot_train_val_split(
-    pairs: list[dict],
-    n_shot: int,
-    seed: int,
-    min_val: int = 1,
-) -> tuple[list[dict], list[dict]]:
-    if n_shot < 1:
-        raise ValueError("n_shot must be >= 1")
-    if len(pairs) - n_shot < min_val:
-        raise ValueError(
-            f"Need at least {n_shot + min_val} pairs for train+val; have {len(pairs)}"
-        )
-    rng = np.random.default_rng(seed)
-    order = rng.permutation(len(pairs))
-    tr = order[:n_shot].tolist()
-    va = order[n_shot:].tolist()
-    train = [pairs[i] for i in tr]
-    val = [pairs[i] for i in va]
-    return train, val

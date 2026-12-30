@@ -1,75 +1,95 @@
-# Hybrid STEM segmentation (Sm-BFO) — reproduction bundle
+# Hybrid-STEMSeg: centroid-robust atomic-site localization in noisy STEM images
 
-Mask-only **Hybrid-STEMSeg** (Hybrid U-Net + Transformer; checkpoint key `hybrid-nogan`) and benchmark baselines on simulated Sm-BFO, trained with **center-of-mass (xy_COM)** Gaussian atom masks (`sm_bfo_com`).
+Hybrid-STEMSeg is a binary segmentation network that combines a U-Net-style convolutional encoder–decoder with a Transformer bottleneck. Atomic sites are recovered from the predicted mask as the centroids of connected components. This repository contains the code to rebuild the datasets, train every model, and rerun the evaluations.
 
-This repository slice is for the **Hybrid-STEMSeg** line of work (mask-only segmentation on `sm_bfo_com`). It intentionally **does not** include the separate **centroid-aware / xy_atms** research. See `EXCLUDED.md`.
+The main dataset is experimental HAADF-STEM of an Sm-doped BiFeO₃ (Sm-BFO) composition series. The primary target, `xy_COM`, is the center of mass of each five-column unit cell. A secondary target, `xy_atms`, marks the individual Bi/Sm and Fe columns.
 
-## Dataset (download + local preprocess)
+Datasets and trained weights are too large for GitHub. Scripts download the public data and rebuild the exact splits, and `REPRODUCE.md` explains how to train each model.
 
-Processed patches are **not** in this repo (~1 GB; train shards exceed GitHub’s per-file limit). Use the public raw dataset and our split recipe:
+## Installation
 
-| Step | Action |
-|------|--------|
-| **Download** | [Zenodo 4876786](https://zenodo.org/record/4876786) · [DOI 10.13139/ORNLNCCS/1773704](https://doi.org/10.13139/ORNLNCCS/1773704) |
-| **Split recipe** | `data/split_recipe_sm_bfo_com.json` (train/val composition keys, seed 42) |
-| **Full guide** | **`data/README.md`** |
-
-```bash
-python scripts/download_sm_bfo_dataset.py
-python -m gan_seg.preprocess_dataset \
-  --source data/SmBFO_composition_series.npy \
-  --out data/processed/sm_bfo_com \
-  --patch-size 256 --sigma 3.0 \
-  --patches-per-key-train 400 --patches-per-key-val 100 \
-  --val-key-fraction 0.22 --force-train-keys Sm_7_0 --seed 42
-```
-
-## Quick start
+You need Python 3.10 or newer and a CUDA GPU for training. The experiments ran on one 12 GB GPU (RTX 3080 Ti).
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-
-# 1) Data (required before eval/train)
-python scripts/download_sm_bfo_dataset.py
-python -m gan_seg.preprocess_dataset \
-  --source data/SmBFO_composition_series.npy \
-  --out data/processed/sm_bfo_com \
-  --patch-size 256 --sigma 3.0 \
-  --patches-per-key-train 400 --patches-per-key-val 100 \
-  --val-key-fraction 0.22 --force-train-keys Sm_7_0 --seed 42
-
-# 2) Benchmark metrics (IoU + mask-derived centroid F1)
-./evaluate_all.sh
-
-# 3) Noise / robustness figures (optional, GPU)
-python -m gan_seg.make_noise_figures --processed data/processed/sm_bfo_com
-python -m gan_seg.reviewer_study --processed data/processed/sm_bfo_com
 ```
 
-More detail: **`REPRODUCE.md`**.
+Run all commands from the repository root.
 
-## What is included
+## Quick start
 
-| Component | Location |
-|-----------|----------|
-| Hybrid + baseline weights (COM-trained) | `gan_seg/checkpoints_benchmark/` |
-| GAN ablation checkpoints | `gan_seg/checkpoints_final_100ep/`, `checkpoints_final_pretrained/` |
-| Dataset links + split recipe | `data/README.md`, `data/split_recipe_sm_bfo_com.json` |
-| Download script | `scripts/download_sm_bfo_dataset.py` |
-| Training / eval / figure scripts | `gan_seg/`, `evaluate_all.sh` |
-| Published metric tables | `reports/reviewer_suite/`, `reports/noise_ablation/`, … |
-| COM-era configs | `experiments/configs/com/` |
+Build the diagnostic split and train Hybrid-STEMSeg with its selected settings:
+
+```bash
+python scripts/prepare_datasets.py --stages diagnostic
+python -m gan_seg.train_benchmark --config experiments/configs/com/hybrid_nogan_sm_bfo_com_seed42.json
+python -m gan_seg.ce_arch_hpo_pipeline --phase eval
+```
+
+## Reproducing the full study
+
+```bash
+python scripts/prepare_datasets.py            # download and build all datasets
+python -m gan_seg.run_pipeline all            # full hyperparameter search and all evaluations
+```
+
+The full pipeline trains about 140 models and takes roughly two to three GPU-days. To train only the winning settings found in the study:
+
+```bash
+python -m gan_seg.run_pipeline all --fast
+```
+
+Stages can be run separately. `python -m gan_seg.run_pipeline --list` shows what each stage runs.
+
+| Stage | Contents |
+|---|---|
+| `train-diagnostic` | Learning-rate search for five architectures on the 11/3 split |
+| `train-ablations` | Optimizer and positive-class-weight ablations |
+| `train-holdout` | Nested search and matched-setting training on three 9/2/3 parent-holdout splits |
+| `train-individual` | Models trained on individual-column targets, including AtomAI and AtomSegNet |
+| `eval-diagnostic` | Noise and corruption robustness, matching methods, structural errors, efficiency |
+| `eval-ablations` | Evaluation of all search trials and ablations |
+| `eval-external` | Few-shot adaptation to the Pt/Fe and Foundry datasets |
+| `eval-holdout` | Geometry, matching tolerance, lattice deformation, conventional fitting, scale, scan distortion |
+| `eval-individual` | Evaluation on individual-column targets |
+| `eval-additional` | Repeated noise draws, paired statistics, column recovery, calibration, selection sensitivity |
+
+`bash evaluate_all.sh` runs all evaluation stages on existing checkpoints.
+
+## Models
+
+| Model | Key | Architecture |
+|---|---|---|
+| Hybrid-STEMSeg | `hybrid-nogan` | CNN encoder–decoder with Transformer bottleneck (`gan_seg/model.py`) |
+| Hybrid-NoTransformer | `hybrid-notransformer` | Same network with the Transformer bottleneck removed |
+| U-Net | `unet` | `segmentation_models_pytorch` U-Net, ResNet-34 encoder |
+| DeepLabV3+ | `deeplabv3plus` | `segmentation_models_pytorch` DeepLabV3+, ResNet-34 encoder |
+| SegFormer | `segformer` | Hugging Face `nvidia/mit-b0` |
+
+Models are trained with a weighted binary cross-entropy plus Dice loss. Predictions are thresholded at probability 0.5, and centroids are matched to reference sites within 6 px unless an analysis states otherwise.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `REPRODUCE.md` | Training settings, commands for every experiment, and output locations |
+| `data/README.md` | Dataset sources, splits, and preprocessing |
+| `data/split_recipe_sm_bfo_com.json` | Reference splits and checksums |
+| `scripts/` | Dataset download and preparation |
+| `experiments/configs/` | Training configs for individual models |
+| `gan_seg/train_benchmark.py` | Training loop and model factory |
+| `gan_seg/run_pipeline.py` | Runs experiment stages in order |
+| `gan_seg/ce_*.py` | Experiment and evaluation modules |
+| `EXCLUDED.md` | What is left out of this repository and why |
+
+Generated results go to `results_communications_engineering/`.
 
 ## Citation
 
-If you use this code, cite your manuscript and note that detection F1 is a **post-hoc** mask-centroid metric (not a centroid-regression training objective). See `paper_figures/PUBLICATION_NOTICE.txt`.
+Please cite the associated publication when using this code, and cite the datasets listed in `data/README.md`.
 
 ## License
 
-See LICENSE for the PolyForm Noncommercial code license and CC BY-NC research material license. Third-party weights (e.g. SegFormer `nvidia/mit-b0`, smp ResNet-34 backbones) remain subject to their upstream licenses.
-
-## License scope
-
-Original INQUIRE Lab code is licensed under PolyForm Noncommercial License 1.0.0. Original INQUIRE Lab datasets, figures, and documentation are licensed under CC BY-NC 4.0. See [LICENSE](LICENSE) for scope and the full license texts. Materials from other rights holders retain their original terms.
+Original INQUIRE Lab code is licensed under PolyForm Noncommercial License 1.0.0. Original INQUIRE Lab datasets, figures, and documentation are licensed under CC BY-NC 4.0. See [LICENSE](LICENSE) for scope and the full license texts. Materials from other rights holders retain their original terms. This includes the public datasets, pretrained weights (SegFormer `nvidia/mit-b0`, ResNet-34 encoders), and the MIT-licensed AtomSegNet architecture in `gan_seg/models_atomsegnet.py`.
